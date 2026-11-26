@@ -38,8 +38,15 @@ if not f then
   io.stderr:write("Save your API key in " .. KEY_PATH .. " first (edit " .. KEY_PATH .. ").\n")
   return
 end
-local API_KEY = (f:read("*l") or ""):gsub("%s", "")
+local API_KEY = (f:read("*a") or ""):gsub("%s", ""):gsub("^[\"']", ""):gsub("[\"']$", "")
 f:close()
+if API_KEY == "" then
+  io.stderr:write(KEY_PATH .. " is empty. Paste your API key into it.\n")
+  return
+end
+if not API_KEY:find("^sk%-ant%-") then
+  io.stderr:write("Warning: the key in " .. KEY_PATH .. " doesn't start with sk-ant-\n")
+end
 
 ------------------------------------------------------------------ JSON
 local escapes = { ['"'] = '\\"', ['\\'] = '\\\\', ['\b'] = '\\b', ['\f'] = '\\f',
@@ -211,7 +218,21 @@ local function ask(text)
   local ok, code, raw = pcall(post, body)
   if not ok then
     table.remove(messages)
-    return nil, tostring(code)
+    local e = tostring(code)
+    local status = e:match("response code: (%d+)")
+    local hints = {
+      ["400"] = "bad request - try /reset, or the model name may be wrong",
+      ["401"] = "API key rejected - check " .. KEY_PATH .. " (key starts with sk-ant-, " ..
+                "copied in full, not deleted or disabled in the Anthropic Console)",
+      ["403"] = "key not allowed to use this model or feature",
+      ["404"] = "model not found - check the model name",
+      ["413"] = "conversation too long - type /reset",
+      ["429"] = "rate limited or out of credit - wait a bit, or add credit in the Console",
+      ["500"] = "Anthropic server error - try again",
+      ["529"] = "Anthropic is overloaded - try again in a minute",
+    }
+    if status then return nil, "HTTP " .. status .. ": " .. (hints[status] or e) end
+    return nil, e
   end
   local dok, resp = pcall(decode, raw)
   if not dok or type(resp) ~= "table" then
